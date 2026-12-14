@@ -4069,7 +4069,7 @@ function RankingPage({ teams }) {
       ) : (
         <>
           <div className="flex flex-wrap gap-2 mb-5">
-            <FilterPill active={view === "league"} onClick={() => setView("league")}>Liga en curso</FilterPill>
+            <FilterPill active={view === "league"} onClick={() => setView("league")}>{leaguePlayedCount(data.league) >= leagueTotalCount() ? "Liga terminada" : "Liga en curso"}</FilterPill>
             <FilterPill active={view === "power"} onClick={() => setView("power")}>Power ranking</FilterPill>
             <FilterPill active={view === "historical"} onClick={() => setView("historical")}>Histórico</FilterPill>
             <FilterPill active={view === "tiers"} onClick={() => setView("tiers")}>Tier List</FilterPill>
@@ -5372,6 +5372,9 @@ function LeaguePage({ teams, unlocked }) {
           ? " Not started yet — set the kick-off date in Set up league."
           : ` Started ${fmtDate(LEAGUE_SCHEDULE[0].date)}.`}
         <span style={{ color: TOKENS.accent }}> {playedCount}/{totalFixtures} played.</span>
+        {totalFixtures > 0 && playedCount >= totalFixtures && (
+          <span style={{ color: TOKENS.gold }}> Liga cerrada · campeón {computeLeagueTable(results)[0]?.name}.</span>
+        )}
       </p>
 
       {setup && (
@@ -13496,7 +13499,7 @@ function TeamRankingSection({ teamName, teams }) {
           <div style={{ background: TOKENS.surface, borderColor: lIdx === 0 ? TOKENS.gold : TOKENS.line }}
                className="border rounded-sm p-3">
             <div style={{ ...headingStyle, fontSize: "0.55rem", color: TOKENS.muted }} className="mb-1">
-              Liga en curso · {lPlayed}/{lTotal}
+              {lTotal > 0 && lPlayed >= lTotal ? "Liga terminada" : "Liga en curso"} · {lPlayed}/{lTotal}
             </div>
             {lRow ? (
               <>
