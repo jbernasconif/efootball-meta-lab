@@ -5630,14 +5630,14 @@ function LeagueFixtures({ teams, results, unlocked, setResult, schedule: schedul
                     <div className="flex items-center gap-1 shrink-0">
                       <input
                         type="number" value={r.h ?? ""} disabled={!!r.wo || !!r.bye}
-                        onChange={(e) => setResult(f.id, { h: e.target.value })}
+                        onChange={(e) => setResult(f.id, { h: e.target.value, void: false })}
                         style={{ borderColor: TOKENS.line, background: TOKENS.bg, color: TOKENS.ink }}
                         className="w-10 border rounded px-1 py-1 text-center text-xs outline-none"
                       />
                       <span className="text-xs">–</span>
                       <input
                         type="number" value={r.a ?? ""} disabled={!!r.wo || !!r.bye}
-                        onChange={(e) => setResult(f.id, { a: e.target.value })}
+                        onChange={(e) => setResult(f.id, { a: e.target.value, void: false })}
                         style={{ borderColor: TOKENS.line, background: TOKENS.bg, color: TOKENS.ink }}
                         className="w-10 border rounded px-1 py-1 text-center text-xs outline-none"
                       />
@@ -5682,6 +5682,14 @@ function LeagueFixtures({ teams, results, unlocked, setResult, schedule: schedul
                     </div>
                   ) : (
                     <div className="text-right min-w-0">
+                      {/* no se jugó: se cierra 1–1 y sí cuenta en la tabla (a diferencia de BYE) */}
+                      {r.void && (
+                        <span title="Partido no jugado: se cierra 1–1"
+                              style={{ ...headingStyle, fontSize: "0.55rem", color: TOKENS.muted, borderColor: TOKENS.line }}
+                              className="border rounded-sm px-1.5 py-0.5 whitespace-nowrap">
+                          VOID
+                        </span>
+                      )}
                       {r.mvp && (
                         <span style={{ color: TOKENS.muted }} className="text-xs truncate inline-block max-w-full">
                           <span style={{ ...headingStyle, fontSize: "0.5rem" }}>MVP </span>{r.mvp}
