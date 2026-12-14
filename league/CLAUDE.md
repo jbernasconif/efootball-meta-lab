@@ -44,8 +44,9 @@ El botón sólo navega allí: no hay datos compartidos entre las dos apps.
 - Torneos por doble eliminación o **escalera coreana**, agrupados en Temporadas.
 - **Cronología**: Primera → Segunda → … → Séptima; dentro, Primero → Segundo → Tercero → Cuarto.
 - **Desde la Séptima** cada "parte" es un proceso de dos cosas que dan puntos: la liga y
-  un Kikudes. Ambos suman al power ranking, cuya ventana es de **4 procesos**, no de 4
-  registros. Una liga guardada con temporada y parte se convierte en un registro
+  un Kikudes. Ambos suman al power ranking, cuya ventana son **las últimas 4 copas Kikudes
+  más las últimas 4 ligas** (`powerWindow`), no 4 procesos; mientras no haya 4 ligas cuentan
+  las que haya. Una liga guardada con temporada y parte se convierte en un registro
   (`kind: "league"`) vía `leagueAsRecords()` y entra en la misma tubería que los torneos.
 - **La liga no tiene playoffs.** Se quitaron a propósito (formato oro/plata, eliminación
   simple, tercer puesto, preview, botón de crear): no reintroducirlos. Los únicos formatos

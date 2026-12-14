@@ -1803,9 +1803,26 @@ function groupByProcess(orderedTournaments) {
   return [...map.values()];
 }
 
+// La ventana del power ranking: las últimas 4 copas Kikudes MÁS las últimas 4 ligas, cada
+// competición por su cuenta. Mientras no haya 4 ligas jugadas cuentan las que haya.
 const POWER_WINDOW = 4;
+// `records`: terminados y en orden cronológico; devuelve los de la ventana, en ese orden
+function powerWindow(records, windowSize = POWER_WINDOW) {
+  const keep = new Set([
+    ...records.filter((t) => t.kind !== "league").slice(-windowSize),
+    ...records.filter((t) => t.kind === "league").slice(-windowSize),
+  ]);
+  return records.filter((t) => keep.has(t));
+}
+// "4 copas + 2 ligas"
+function powerWindowText(window) {
+  const ligas = window.filter((t) => t.kind === "league").length;
+  const copas = window.length - ligas;
+  return [copas && `${copas} copa${copas === 1 ? "" : "s"}`, ligas && `${ligas} liga${ligas === 1 ? "" : "s"}`]
+    .filter(Boolean).join(" + ");
+}
 function powerRanking(ordered, windowSize = POWER_WINDOW) {
-  // cada punto de la gráfica es un proceso: sus registros (liga y Kikudes) suman
+  // cada punto de la gráfica es un proceso: sus registros (liga y Kikudes) entran juntos
   const procs = groupByProcess(ordered);
   const perTournament = procs.map((list) => {
     const pts = {};
@@ -1816,15 +1833,18 @@ function powerRanking(ordered, windowSize = POWER_WINDOW) {
     return { label: tournamentTitle(head), short: `${head.kikudes || "?"}`, season: head.season || "",
              pts, parts: list.length };
   });
+  // los puntos de la ventana tal como estaba tras cada proceso
+  const windowPts = procs.map((_, i) => {
+    const pts = {};
+    const played = procs.slice(0, i + 1).flat().filter((t) => cachedStandings(t).some((r) => r.pos));
+    powerWindow(played, windowSize).forEach((t) =>
+      cachedStandings(t).filter((r) => r.pos).forEach((r) => (pts[r.teamName] = (pts[r.teamName] || 0) + (r.points || 0))));
+    return pts;
+  });
   const teamsSeen = Array.from(new Set(perTournament.flatMap((p) => Object.keys(p.pts))));
   const series = teamsSeen.map((name) => ({
     name,
-    points: perTournament.map((_, i) => {
-      const from = Math.max(0, i - windowSize + 1);
-      let sum = 0;
-      for (let j = from; j <= i; j++) sum += perTournament[j].pts[name] || 0;
-      return sum;
-    }),
+    points: windowPts.map((pts) => pts[name] || 0),
   }));
   return { perTournament, series };
 }
@@ -2047,7 +2067,7 @@ function StatsTable({ rows, teams, showPoints }) {
 // ============ Rankings ============
 // Two different questions, so two different rankings:
 //   Historical — who has the best record across everything, ever.
-//   Power      — who is dangerous right now, over the last 4 tournaments.
+//   Power      — who is dangerous right now, over the last 4 cups plus the last 4 leagues.
 
 const HIST_WEIGHTS = [
   { key: "titles",   label: "Torneos ganados",   weight: 26, hint: "lo que más pesa" },
@@ -2128,11 +2148,9 @@ function historicalRanking(tournaments, matches) {
 function powerRankingNow(tournaments, windowSize = POWER_WINDOW) {
   const ordered = [...tournaments].sort((a, b) => tournamentOrderKey(a).localeCompare(tournamentOrderKey(b)));
   const played = ordered.filter((t) => cachedStandings(t).some((r) => r.pos));
-  // la ventana es de procesos: un Kikudes antiguo es un proceso, y desde la Séptima
-  // liga + Kikudes de la misma parte también son UN proceso, que vale el doble
-  const procs = groupByProcess(played);
-  const window = procs.slice(-windowSize).flat();
-  const prevWindow = procs.slice(-windowSize - 1, -1).flat();
+  const window = powerWindow(played, windowSize);
+  // el movimiento se mide contra el ranking de antes de la última competición
+  const prevWindow = powerWindow(played.slice(0, -1), windowSize);
 
   const tally = (list) => {
     const out = {};
@@ -2626,7 +2644,7 @@ function PowerRankingChart({ ordered, teams }) {
       <p style={{ color: TOKENS.muted }} className="text-sm mb-3">
         {mode === "rank"
           ? `Puesto en el power ranking tras cada torneo. Cada línea es un club: lo que importa es si sube o baja.`
-          : `Puntos acumulados de los últimos ${POWER_WINDOW} torneos, torneo a torneo.`}
+          : `Puntos de las últimas ${POWER_WINDOW} copas y ${POWER_WINDOW} ligas, torneo a torneo.`}
         {" "}Toca un club para seguirlo solo.
       </p>
 
@@ -3195,18 +3213,19 @@ function PowerRankingBoard({ tournaments, teams }) {
   return (
     <div>
       <p style={{ color: TOKENS.muted }} className="text-sm mb-1">
-        Form right now — points from the last {windowSize} tournaments only, the same points that decide a season.
+        La forma de ahora: los puntos de las últimas {windowSize} copas Kikudes y las últimas {windowSize} ligas.
+        Hoy cuentan {window.length} competiciones ({powerWindowText(window)}).
       </p>
       <div className="flex flex-wrap gap-1.5 mb-4">
         {window.map((t, i) => (
           <span key={i} style={{ borderColor: TOKENS.line, color: TOKENS.muted }}
                 className="border rounded-sm px-2 py-0.5 text-xs">
-            {t.kikudes || "?"}{t.season ? ` · ${t.season}` : ""}
+            {t.kind === "league" ? "Liga" : "Kikudes"} {t.kikudes || "?"}{t.season ? ` · ${t.season}` : ""}
           </span>
         ))}
-        {played > windowSize && (
+        {played > window.length && (
           <span style={{ color: TOKENS.muted }} className="text-xs self-center">
-            (of {played} played)
+            (de {played} jugadas)
           </span>
         )}
       </div>
@@ -3682,7 +3701,6 @@ function HomePowerRanking({ tournaments, teams, onGo }) {
   }
   const { rows, window, windowLabels } = powerRankingNow(tournaments);
   const leader = rows[0];
-  const procs = groupByProcess(window).length;
 
   return (
     <div style={{ background: TOKENS.surface, borderColor: TOKENS.line }}
@@ -3692,7 +3710,7 @@ function HomePowerRanking({ tournaments, teams, onGo }) {
         <span style={{ ...headingStyle, color: TOKENS.chalk, fontSize: "0.85rem" }} className="flex-1 truncate">
           Power ranking
         </span>
-        <span style={{ color: TOKENS.muted, fontSize: "0.55rem" }}>últimos {procs} proceso{procs === 1 ? "" : "s"}</span>
+        <span style={{ color: TOKENS.muted, fontSize: "0.55rem" }}>últimas {powerWindowText(window)}</span>
         <span style={{ color: TOKENS.muted }} className="text-xs">›</span>
       </button>
 
@@ -3790,7 +3808,7 @@ function DashboardPage({ teams, onGo }) {
 }
 
 // La tabla de la liga en curso, presentada como ranking: podio, escudos grandes y forma.
-// Es la foto de "quién manda ahora", frente al power ranking (últimos procesos) y al
+// Es la foto de "quién manda ahora", frente al power ranking (últimas copas y ligas) y al
 // histórico (todo).
 function LeagueRankingBoard({ teams }) {
   const [results, setResults] = useState(null);
@@ -13527,7 +13545,7 @@ function TeamRankingSection({ teamName, teams }) {
         <div style={{ background: TOKENS.surface, borderColor: pIdx === 0 ? TOKENS.gold : TOKENS.line }}
              className="border rounded-sm p-3">
           <div style={{ ...headingStyle, fontSize: "0.55rem", color: TOKENS.muted }} className="mb-1">
-            Power ranking · últimos {window.length} proceso{window.length === 1 ? "" : "s"}
+            Power ranking · últimas {powerWindowText(window)}
           </div>
           {pRow ? (
             <div className="flex items-baseline gap-2 flex-wrap">
