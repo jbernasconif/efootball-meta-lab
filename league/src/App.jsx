@@ -4639,7 +4639,58 @@ function buildDoubleElim(slots, results, legs, lbOrder) {
     finalMatch = { key: "final", a: wbChampion, b: lbChampion, winner, scoreLabel };
   }
 
+  nameBracketMatches(wbRounds, lbRounds, finalMatch, lbOrder);
   return { wbRounds, lbRounds, final: finalMatch, wbChampion, lbChampion };
+}
+
+// Pone nombre a cada partido (A1, A2… en el cuadro alto, B1, B2… en el bajo) y anota de qué
+// partido sale cada lado y a dónde van el ganador y el perdedor, para que un hueco sin
+// decidir diga "Ganador A6" en vez de "TBD". Los byes no se numeran: el que pasa solo
+// arrastra el origen que ya traía.
+function nameBracketMatches(wbRounds, lbRounds, finalMatch, lbOrder) {
+  const isBye = (m) => m.a === null || m.b === null;
+  const number = (rounds, letter) => {
+    let n = 0;
+    rounds.flat().forEach((m) => { if (!isBye(m)) m.code = `${letter}${++n}`; });
+  };
+  number(wbRounds, "A");
+  number(lbRounds, "B");
+  finalMatch.code = "Gran final";
+
+  const won = (m) => (isBye(m) ? (m.a === null ? m.fromB : m.fromA) : { kind: "Ganador", match: m });
+  const lost = (m) => (isBye(m) ? null : { kind: "Perdedor", match: m });
+  const link = (m, fromA, fromB) => { m.fromA = fromA || null; m.fromB = fromB || null; };
+  const pairUp = (round, prev) => round.forEach((m, i) => link(m, won(prev[2 * i]), won(prev[2 * i + 1])));
+  const dropped = (r) => {
+    const arr = wbRounds[r].map(lost);
+    const perm = lbOrder && lbOrder[r];
+    const valid = perm && perm.length === arr.length && perm.every((i) => i >= 0 && i < arr.length);
+    return valid ? perm.map((i) => arr[i]) : arr;
+  };
+
+  wbRounds.forEach((round, r) => { if (r > 0) pairUp(round, wbRounds[r - 1]); });
+  // cuadro bajo: ronda 0 entre los primeros perdedores; las impares reciben a los que caen
+  // del cuadro alto y las pares juntan a los supervivientes
+  lbRounds.forEach((round, r) => {
+    if (r === 0) {
+      const pool = dropped(0);
+      round.forEach((m, i) => link(m, pool[2 * i], pool[2 * i + 1]));
+    } else if (r % 2 === 1) {
+      const pool = dropped((r + 1) / 2);
+      round.forEach((m, i) => link(m, won(lbRounds[r - 1][i]), pool[i]));
+    } else {
+      pairUp(round, lbRounds[r - 1]);
+    }
+  });
+  const last = (rounds) => rounds[rounds.length - 1]?.[0];
+  link(finalMatch, last(wbRounds) && won(last(wbRounds)), last(lbRounds) && won(last(lbRounds)));
+
+  [...wbRounds.flat(), ...lbRounds.flat(), finalMatch].forEach((m) => {
+    if (!m.code) return;
+    [m.fromA, m.fromB].forEach((src) => {
+      if (src) src.match[src.kind === "Ganador" ? "winnerTo" : "loserTo"] = m.code;
+    });
+  });
 }
 
 async function saveTournament(t) {
@@ -10505,10 +10556,13 @@ function MatchCard({ m, teams, legs, unlocked, setResult, h2h }) {
   function sideLabel(team) {
     if (team) return team.teamName;
     if (team === null) return "bye";
-    return "TBD";
+    return "Por definir";
   }
 
   function Row({ side, team }) {
+    // hueco sin decidir: de qué partido sale y, si ya se sabe, entre qué dos clubes está
+    const from = team === undefined ? (side === "a" ? m.fromA : m.fromB) : null;
+    const rivals = from?.match.a && from.match.b ? `${from.match.a.teamName} o ${from.match.b.teamName}` : "";
     const isWinner = m.winner && team && m.winner.teamId === team.teamId;
     const score = m.res?.[side];
     return (
@@ -10523,7 +10577,14 @@ function MatchCard({ m, teams, legs, unlocked, setResult, h2h }) {
       >
         <div style={{ width: 3, height: 16, background: isWinner ? TOKENS.gold : "transparent" }} className="shrink-0 rounded-sm" />
         {team ? <TeamCrest name={team.teamName} teams={teams} size={15} /> : <div style={{ width: 15 }} className="shrink-0" />}
-        <span className="truncate flex-1">{sideLabel(team)}</span>
+        {from ? (
+          <span className="flex-1 min-w-0" title={`${from.kind} ${from.match.code}${rivals ? `: ${rivals}` : ""}`}>
+            <span className="block truncate" style={{ fontSize: "0.66rem", lineHeight: "12px" }}>{from.kind} {from.match.code}</span>
+            {rivals && <span className="block truncate" style={{ fontSize: "0.54rem", lineHeight: "10px" }}>{rivals}</span>}
+          </span>
+        ) : (
+          <span className="truncate flex-1">{sideLabel(team)}</span>
+        )}
         {legs === "single" && (
           editable ? (
             <input
@@ -10554,6 +10615,16 @@ function MatchCard({ m, teams, legs, unlocked, setResult, h2h }) {
       }}
       className="border rounded-sm px-2 py-1.5"
     >
+      {m.code && (
+        <div style={{ fontSize: "0.54rem", color: TOKENS.muted }} className="flex items-center justify-between gap-2 mb-0.5">
+          <span style={{ ...headingStyle, fontSize: "0.62rem", color: TOKENS.gold }}>{m.code}</span>
+          {m.winnerTo && (
+            <span className="truncate">
+              gana → {m.winnerTo} · {m.loserTo ? `pierde → ${m.loserTo}` : "pierde: fuera"}
+            </span>
+          )}
+        </div>
+      )}
       <Row side="a" team={m.a} />
       <div style={{ height: 1, background: TOKENS.line }} />
       <Row side="b" team={m.b} />
@@ -10671,7 +10742,7 @@ function MatchCard({ m, teams, legs, unlocked, setResult, h2h }) {
 
 function BracketColumn({ title, color, rounds, teams, legs, unlocked, setResult, history }) {
   // Byes can leave slots with nobody ever arriving — hide only those. Matches still waiting
-  // on an earlier result stay visible as TBD placeholders, like a normal printed bracket.
+  // on an earlier result stay visible, named after the match they come from, like a normal printed bracket.
   const visible = rounds
     .map((round) => round.filter((m) => !(m.a === null && m.b === null)))
     .filter((round) => round.length > 0);
@@ -11191,14 +11262,11 @@ function BracketStage({ t, teams, unlocked, onUpdate }) {
 
       <div>
         <h4 style={{ ...headingStyle, fontSize: "0.75rem", color: TOKENS.gold }} className="mb-2">Gran final</h4>
-        {!final.a || !final.b ? (
-          <p style={{ color: TOKENS.muted }} className="text-sm">Waiting on both bracket champions.</p>
-        ) : (
-          <div style={{ width: 194 }}>
-            <MatchCard m={{ ...final, res: results[final.key] }} teams={teams} legs={t.legs} unlocked={unlocked} setResult={setResult}
-                       h2h={history && final.a && final.b ? headToHead(history, final.a.teamName, final.b.teamName) : null} />
-          </div>
-        )}
+        <div style={{ width: 194 }}>
+          <MatchCard m={{ ...final, a: final.a || undefined, b: final.b || undefined, res: results[final.key] }}
+                     teams={teams} legs={t.legs} unlocked={unlocked} setResult={setResult}
+                     h2h={history && final.a && final.b ? headToHead(history, final.a.teamName, final.b.teamName) : null} />
+        </div>
         {final.winner && (
           <p style={{ ...headingStyle, color: TOKENS.gold, fontSize: "1rem" }} className="mt-3">
             🏆 {final.winner.teamName} es el campeón
