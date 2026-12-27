@@ -4065,6 +4065,115 @@ function SeasonsPage({ teams, unlocked, onOpenTournament }) {
   );
 }
 
+// Los puntos de la temporada más nueva con algo terminado, separados en ligas y copas. Se
+// deduce de los registros: cuando empiece la siguiente temporada, este apartado pasa a ella.
+function seasonRace(tournaments) {
+  const finished = tournaments.filter((t) => (t.season || "").trim() && cachedStandings(t).some((r) => r.pos));
+  if (finished.length === 0) return null;
+  const season = finished.map((t) => t.season.trim()).sort((a, b) => seasonRank(b) - seasonRank(a))[0];
+  const events = finished.filter((t) => t.season.trim() === season)
+    .sort((a, b) => tournamentOrderKey(a).localeCompare(tournamentOrderKey(b)));
+  const totals = {};
+  events.forEach((t, k) => {
+    cachedStandings(t).filter((r) => r.pos).forEach((r) => {
+      const e = (totals[r.teamName] ||= { name: r.teamName, pts: 0, league: 0, cup: 0, wins: 0, best: 99, entries: 0, places: [] });
+      const points = r.points || 0;
+      e.pts += points;
+      e[t.kind === "league" ? "league" : "cup"] += points;
+      e.places[k] = { pos: r.pos, points };
+      e.entries++;
+      if (r.pos === 1) e.wins++;
+      e.best = Math.min(e.best, r.pos);
+    });
+  });
+  // mismo orden que los puntos de temporada: puntos, títulos, mejor puesto
+  const rows = Object.values(totals).sort((a, b) => b.pts - a.pts || b.wins - a.wins || a.best - b.best);
+  const leagues = events.filter((t) => t.kind === "league").length;
+  const cups = events.length - leagues;
+  // antes de la Séptima no había ligas por temporada: sólo se esperan si ya hay alguna
+  const leaguesLeft = leagues ? Math.max(0, KIKUDES_PRESETS.length - leagues) : 0;
+  const cupsLeft = Math.max(0, KIKUDES_PRESETS.length - cups);
+  return { season, events, rows, leagues, cups, leaguesLeft, cupsLeft, complete: !leaguesLeft && !cupsLeft };
+}
+
+function SeasonRankingBoard({ tournaments, teams }) {
+  const race = seasonRace(tournaments);
+  if (!race) return <p style={{ color: TOKENS.muted }} className="text-sm">Ninguna temporada con torneos terminados.</p>;
+  const { season, events, rows, leagues, cups, leaguesLeft, cupsLeft, complete } = race;
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const left = [leaguesLeft && count(leaguesLeft, "liga", "ligas"), cupsLeft && count(cupsLeft, "copa", "copas")].filter(Boolean);
+  const th = { ...headingStyle, fontSize: "0.55rem", color: TOKENS.muted };
+
+  return (
+    <div>
+      <h3 style={{ ...headingStyle, fontSize: "0.95rem", color: TOKENS.gold }} className="mb-1">
+        Temporada {season} <span style={{ color: TOKENS.muted, fontSize: "0.6rem" }}>{complete ? "completa" : "en curso"}</span>
+      </h3>
+      <p style={{ color: TOKENS.muted }} className="text-sm mb-4">
+        Los puntos de todas las ligas y copas Kikudes de la temporada.
+        Van {[leagues && count(leagues, "liga", "ligas"), cups && count(cups, "copa", "copas")].filter(Boolean).join(" y ")}
+        {left.length ? `; faltan ${left.join(" y ")}` : ""}.
+      </p>
+
+      <Podium rows={rows} teams={teams} valueOf={(r) => r.pts}
+              captionOf={(r) => `${count(r.wins, "título", "títulos")} · mejor puesto ${r.best}`} />
+
+      <div style={{ background: TOKENS.surface, borderColor: TOKENS.line }} className="border rounded-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm" style={{ borderCollapse: "collapse" }}>
+            <thead>
+              <tr style={{ borderBottom: `1px solid ${TOKENS.line}`, background: TOKENS.bar }}>
+                <th style={th} className="py-2 text-center">#</th>
+                <th style={th} className="py-2 text-left pl-3">Club</th>
+                {events.map((t, k) => (
+                  <th key={k} style={th} className="py-2 px-2 text-center">
+                    <div>{t.kind === "league" ? "Liga" : "Copa"}</div>
+                    <div style={{ fontSize: "0.5rem" }}>{t.kikudes || "?"}</div>
+                  </th>
+                ))}
+                {leagues > 0 && <th style={th} className="py-2 px-2 text-center">Ligas</th>}
+                {leagues > 0 && <th style={th} className="py-2 px-2 text-center">Copas</th>}
+                <th style={{ ...th, color: TOKENS.gold }} className="py-2 px-2 text-center">Total</th>
+                <th style={th} className="py-2 px-2 text-center">Dif.</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={r.name} style={{ borderBottom: i < rows.length - 1 ? `1px solid ${TOKENS.line}` : undefined }}>
+                  <td style={{ ...headingStyle, color: i < 3 ? MEDALS[i + 1].color : TOKENS.muted, fontSize: "0.8rem" }}
+                      className="py-2 px-2 text-center">{i + 1}</td>
+                  <td className="py-2 pl-3">
+                    <div className="flex items-center gap-2">
+                      <TeamCrest name={r.name} teams={teams} size={22} />
+                      <span style={{ ...headingStyle, fontSize: "0.75rem", whiteSpace: "nowrap" }}>{r.name}</span>
+                    </div>
+                  </td>
+                  {events.map((t, k) => {
+                    const p = r.places[k];
+                    return (
+                      <td key={k} className="py-2 px-2 text-center" title={p ? `${p.pos}º puesto` : "no jugó"}>
+                        <div style={{ ...headingStyle, fontSize: "0.72rem",
+                                      color: p && p.pos <= 3 ? MEDALS[p.pos].color : p ? TOKENS.ink : TOKENS.muted }}>
+                          {p ? p.points : "–"}
+                        </div>
+                        {p && <div style={{ color: TOKENS.muted, fontSize: "0.52rem" }}>{p.pos}º</div>}
+                      </td>
+                    );
+                  })}
+                  {leagues > 0 && <td className="py-2 px-2 text-center text-xs">{r.league}</td>}
+                  {leagues > 0 && <td className="py-2 px-2 text-center text-xs">{r.cup}</td>}
+                  <td style={{ ...headingStyle, color: TOKENS.gold, fontSize: "0.95rem" }} className="py-2 px-2 text-center">{r.pts}</td>
+                  <td style={{ color: TOKENS.muted }} className="py-2 px-2 text-center text-xs">{i === 0 ? "—" : r.pts - rows[0].pts}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function RankingPage({ teams }) {
   const data = useRecordedData();
   const [view, setView] = useState("power");
@@ -4089,12 +4198,14 @@ function RankingPage({ teams }) {
           <div className="flex flex-wrap gap-2 mb-5">
             <FilterPill active={view === "league"} onClick={() => setView("league")}>{leaguePlayedCount(data.league) >= leagueTotalCount() ? "Liga terminada" : "Liga en curso"}</FilterPill>
             <FilterPill active={view === "power"} onClick={() => setView("power")}>Power ranking</FilterPill>
+            <FilterPill active={view === "season"} onClick={() => setView("season")}>Temporada</FilterPill>
             <FilterPill active={view === "historical"} onClick={() => setView("historical")}>Histórico</FilterPill>
             <FilterPill active={view === "tiers"} onClick={() => setView("tiers")}>Tier List</FilterPill>
             <FilterPill active={view === "chart"} onClick={() => setView("chart")}>Tendencia</FilterPill>
           </div>
           {view === "league" && <LeagueRankingBoard teams={teams} />}
           {view === "power" && <PowerRankingBoard tournaments={ordered} teams={teams} />}
+          {view === "season" && <SeasonRankingBoard tournaments={ordered} teams={teams} />}
           {view === "historical" && <HistoricalRanking tournaments={ordered} matches={matches} teams={teams} />}
           {view === "tiers" && <TierList teams={teams} />}
           {view === "chart" && <PowerRankingChart ordered={ordered} teams={teams} />}
