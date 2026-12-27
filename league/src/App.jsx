@@ -12114,13 +12114,9 @@ function isGrandSlam(t, teamName) {
   const champ = tournamentChampion(t);
   if (!champ || champ.trim().toLowerCase() !== key) return false;
 
-  // 2. número 1 de la siembra. Entre los primeros de cada grupo manda el que más puntos
-  // hizo, con la misma compensación de la siembra si los grupos eran de distinto tamaño; así
-  // las copas anteriores a esa regla se miden igual que las nuevas.
-  const comp = groupCompensation(t);
-  const total = (x) => (x.pts || 0) + (comp[t.groups.findIndex((g) => g.teamIds.includes(x.teamId))] || 0);
-  const top = t.seeds.filter((x) => x.groupPos === 1)
-    .sort((x, y) => total(y) - total(x) || (y.gd || 0) - (x.gd || 0) || (y.gf || 0) - (x.gf || 0) || x.seed - y.seed)[0];
+  // 2. número 1 de la siembra con la que se jugó esa copa. Se lee la guardada, no se
+  // recalcula: las reglas de siembra cambian y un título no puede cambiar con ellas.
+  const top = t.seeds.find((x) => x.seed === 1);
   if (!top || (top.name || "").trim().toLowerCase() !== key) return false;
 
   // 3. campeón del cuadro de ganadores. La escalera no tiene cuadro: ahí el equivalente es
