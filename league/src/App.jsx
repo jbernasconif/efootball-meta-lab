@@ -3316,7 +3316,7 @@ function buildActivity(data, teams) {
       headline: champ.teamName,
       title: slam ? "Grand Slam" : `Ganó Kikudes ${t.kikudes || "?"}`,
       detail: slam
-        ? `Grupo, cuadro y final sin ceder nada · Kikudes ${t.kikudes || "?"}`
+        ? `Siembra, cuadro y final sin ceder nada · Kikudes ${t.kikudes || "?"}`
         : `${t.season ? `Temporada ${t.season} · ` : ""}${runner ? `en la final a ${runner.teamName}` : `${rows.length} clubes`}`,
       tag: slam ? "SLAM" : "TÍTULO",
       tone: slam ? "#B8322F" : TOKENS.gold,
@@ -12102,7 +12102,8 @@ function GoldenRoadMark({ size = "md" }) {
 }
 
 // ---- Grand Slam ----
-// Un torneo perfecto: ganar el grupo, ganar el cuadro de ganadores (es decir, llegar a la
+// Un torneo perfecto: ser el mejor de toda la fase de grupos (con dos grupos no basta con
+// ganar el propio), ganar el cuadro de ganadores (es decir, llegar a la
 // final sin una sola derrota) y ganar la final. Es lo más difícil que se puede hacer en un
 // torneo, así que merece marcarse aparte de un título normal.
 function isGrandSlam(t, teamName) {
@@ -12113,21 +12114,17 @@ function isGrandSlam(t, teamName) {
   const champ = tournamentChampion(t);
   if (!champ || champ.trim().toLowerCase() !== key) return false;
 
-  // 2. primero de su grupo. Se compara por id, no por nombre: computeGroupTable resuelve
-  // los nombres con la lista de clubes, que aquí no tenemos, pero seeds sí trae el id.
-  const seed = (t.seeds || []).find((s) => (s.name || "").trim().toLowerCase() === key);
-  if (!seed) return false;
-  const cross = t.groupMode === "cross" ? allGroupFixtures(t) : null;
-  const won = (t.groups || []).some((g) => {
-    if (!g.teamIds.includes(seed.teamId)) return false;
-    const table = computeGroupTable(g, [], cross);
-    const top = table[0];
-    return top && top.id === seed.teamId && top.pj > 0;
-  });
-  if (!won) return false;
+  // 2. número 1 de la siembra. Entre los primeros de cada grupo manda el que más puntos
+  // hizo, con la misma compensación de la siembra si los grupos eran de distinto tamaño; así
+  // las copas anteriores a esa regla se miden igual que las nuevas.
+  const comp = groupCompensation(t);
+  const total = (x) => (x.pts || 0) + (comp[t.groups.findIndex((g) => g.teamIds.includes(x.teamId))] || 0);
+  const top = t.seeds.filter((x) => x.groupPos === 1)
+    .sort((x, y) => total(y) - total(x) || (y.gd || 0) - (x.gd || 0) || (y.gf || 0) - (x.gf || 0) || x.seed - y.seed)[0];
+  if (!top || (top.name || "").trim().toLowerCase() !== key) return false;
 
   // 3. campeón del cuadro de ganadores. La escalera no tiene cuadro: ahí el equivalente es
-  // haber sido primero de grupos y ganar la final desde arriba, que ya está comprobado.
+  // haber sido primero de la siembra y ganar la final desde arriba, que ya está comprobado.
   if (t.bracketFormat === "ladder") return true;
   if (!t.bracketSlots) return false;
   try {
@@ -12145,7 +12142,7 @@ function grandSlamsFor(tournaments, teamName) {
 function GrandSlamMark({ size = "md", count }) {
   const big = size === "md";
   return (
-    <span title="Grand Slam — ganó el grupo, el cuadro de ganadores y la final"
+    <span title="Grand Slam — primero de la fase de grupos, del cuadro de ganadores y de la final"
           style={{ background: "linear-gradient(135deg, #7A1F1B 0%, #C0392B 45%, #D4A017 100%)",
                    color: "#FFF6DA", borderColor: "#D4A017" }}
           className={`border rounded-sm inline-flex items-center gap-1 ${big ? "px-2 py-1" : "px-1.5 py-0.5"}`}>
@@ -12430,7 +12427,7 @@ function computeBadges(teamName, team, tournaments, matches, supers) {
   if (slams.length > 0) {
     push({ id: "grandslam", label: slams.length === 1 ? "Grand Slam" : `Grand Slam ×${slams.length}`,
            icon: "crown", tier: tierByThresholds(slams.length, [1, 2, 3, 4, 6, 8]),
-           desc: `Torneo perfecto: grupo, cuadro de ganadores y final — ${slams.map((s) => s.kikudes || "?").join(", ")}` });
+           desc: `Torneo perfecto: primero de la siembra, cuadro de ganadores y final — ${slams.map((s) => s.kikudes || "?").join(", ")}` });
   }
 
   if (titles >= 1) {
