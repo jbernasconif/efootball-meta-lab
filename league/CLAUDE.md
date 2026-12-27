@@ -42,6 +42,8 @@ El botón sólo navega allí: no hay datos compartidos entre las dos apps.
   reconfigurar. Un club con partidos jugados no se puede quitar.
 - Plantel de **23**: 1 franquicia + 22 rondas de draft en serpiente, más 1 baneo.
 - Torneos por doble eliminación o **escalera coreana**, agrupados en Temporadas.
+- **Grupos de distinto tamaño**: en la siembra, el grupo que juega menos partidos recibe 3
+  puntos por cada partido de menos (`groupCompensation`). La tabla del grupo no cambia.
 - **Cronología**: Primera → Segunda → … → Séptima; dentro, Primero → Segundo → Tercero → Cuarto.
 - **Desde la Séptima** cada "parte" es un proceso de dos cosas que dan puntos: la liga y
   un Kikudes. Ambos suman al power ranking, cuya ventana son **las últimas 4 copas Kikudes

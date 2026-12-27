@@ -4421,20 +4421,33 @@ function allGroupFixtures(t) {
   return (t?.groups || []).flatMap((g) => g.fixtures || []);
 }
 
+// Con grupos de distinto tamaño, unos juegan más partidos que otros. Al comparar entre
+// grupos, al que juega menos se le dan 3 puntos por cada partido que le falta. Sólo afecta
+// al orden de siembra: la tabla de cada grupo no cambia.
+function groupCompensation(tournament) {
+  const sizes = tournament.groups.map((g) => g.teamIds.length);
+  const cross = tournament.groupMode === "cross";
+  const total = sizes.reduce((a, b) => a + b, 0);
+  const played = sizes.map((n) => (cross ? total - n : n - 1));
+  const most = Math.max(...played);
+  return played.map((n) => 3 * (most - n));
+}
+
 function computeSeeds(tournament, teams) {
   const tiers = {};
+  const comp = groupCompensation(tournament);
   const cross = tournament.groupMode === "cross" ? allGroupFixtures(tournament) : null;
-  tournament.groups.forEach((g) => {
+  tournament.groups.forEach((g, gi) => {
     const table = computeGroupTable(g, teams, cross);
     table.forEach((row, i) => {
       const pos = i + 1;
-      (tiers[pos] ||= []).push({ ...row, groupName: g.name, groupPos: pos });
+      (tiers[pos] ||= []).push({ ...row, comp: comp[gi], groupName: g.name, groupPos: pos });
     });
   });
   const seeds = [];
   Object.keys(tiers).map(Number).sort((a, b) => a - b).forEach((pos) => {
     tiers[pos]
-      .sort((a, b) => b.pts - a.pts || b.gd - a.gd || b.gf - a.gf || a.name.localeCompare(b.name))
+      .sort((a, b) => (b.pts + b.comp) - (a.pts + a.comp) || b.gd - a.gd || b.gf - a.gf || a.name.localeCompare(b.name))
       .forEach((row) => seeds.push({ ...row, teamId: row.id }));
   });
   return seeds.map((s, i) => ({ ...s, seed: i + 1 }));
@@ -10283,11 +10296,19 @@ function SeedTable({ t, teams }) {
               </td>
               <td className="py-2 text-center text-xs" style={{ color: TOKENS.muted }}>{s.groupName}</td>
               <td className="py-2 text-center">{s.groupPos}</td>
-              <td className="py-2 text-center">{s.pts}</td>
+              <td className="py-2 text-center">
+                {s.pts}
+                {s.comp > 0 && <span style={{ color: TOKENS.gold, fontSize: "0.65rem" }}> +{s.comp}</span>}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
+      {t.seeds.some((s) => s.comp > 0) && (
+        <p style={{ color: TOKENS.muted, fontSize: "0.65rem" }} className="px-4 py-2">
+          En dorado, la compensación por jugar en el grupo con menos equipos: 3 puntos por cada partido de menos.
+        </p>
+      )}
     </div>
   );
 }
