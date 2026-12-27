@@ -3316,7 +3316,7 @@ function buildActivity(data, teams) {
       headline: champ.teamName,
       title: slam ? "Grand Slam" : `Ganó Kikudes ${t.kikudes || "?"}`,
       detail: slam
-        ? `Siembra, cuadro y final sin ceder nada · Kikudes ${t.kikudes || "?"}`
+        ? `Grupo, cuadro y final sin ceder nada · Kikudes ${t.kikudes || "?"}`
         : `${t.season ? `Temporada ${t.season} · ` : ""}${runner ? `en la final a ${runner.teamName}` : `${rows.length} clubes`}`,
       tag: slam ? "SLAM" : "TÍTULO",
       tone: slam ? "#B8322F" : TOKENS.gold,
@@ -3519,7 +3519,7 @@ function HomeLastTournament({ tournaments, teams, onGo }) {
           <div style={{ ...pixelStyle, fontSize: "1.2rem" }} className="truncate">{champ.teamName}</div>
           <div className="flex items-center gap-1.5 mt-1 flex-wrap">
             {slam && <GrandSlamMark size="sm" />}
-            {phases.group && !slam && (
+            {phases.group && (
               <span style={{ background: `${TOKENS.accent}1A`, color: TOKENS.accent, ...headingStyle, fontSize: "0.45rem" }}
                     className="rounded-sm px-1 py-0.5">ganó su grupo</span>
             )}
@@ -11748,16 +11748,25 @@ function earnedHonours(tournaments, teamName) {
   const key = (teamName || "").trim().toLowerCase();
   const tournamentPlaces = [];
   const timeline = [];
+  const leagues = [];
   const ordered = [...tournaments].sort((a, b) => tournamentOrderKey(a).localeCompare(tournamentOrderKey(b)));
   ordered.forEach((t) => {
-    if (t.kind) return;                                   // la liga va aparte
     const st = cachedStandings(t);
     if (!st.some((r) => r.pos)) return;                   // sin terminar: no cuenta
     const row = st.find((r) => r.pos && r.teamName.trim().toLowerCase() === key);
+    if (t.kind) {                                         // la liga va aparte: no suma a los títulos de copa
+      if (t.kind === "league") {
+        leagues.push({ league: true, kikudes: t.kikudes, season: t.season, place: row ? row.pos : null,
+                       entered: !!row, of: st.filter((r) => r.pos).length });
+      }
+      return;
+    }
+    const seed = (t.seeds || []).find((s) => (s.name || "").trim().toLowerCase() === key);
     const entered = (t.seeds || []).some((s) => (s.name || "").trim().toLowerCase() === key) || !!row;
     const entry = { label: tournamentTitle(t), kikudes: t.kikudes, season: t.season,
                     place: row ? row.pos : null, entered, of: st.filter((r) => r.pos).length,
-                    slam: row && row.pos === 1 && isGrandSlam(t, teamName) };
+                    slam: row && row.pos === 1 && isGrandSlam(t, teamName),
+                    groupPos: seed?.groupPos || null, groupWon: phaseWins(t, teamName).group };
     timeline.push(entry);
     if (row && row.pos <= 3) tournamentPlaces.push(entry);
   });
@@ -11770,6 +11779,7 @@ function earnedHonours(tournaments, teamName) {
   return {
     tournamentPlaces: tournamentPlaces.sort((a, b) => a.place - b.place),
     timeline,
+    leagues,
     seasonPlaces: seasonPlaces.sort((a, b) => seasonRank(a.season) - seasonRank(b.season) || a.season.localeCompare(b.season)),
     power: powerSummits(tournaments, teamName),
   };
@@ -11784,11 +11794,12 @@ function Medal({ place, size = 13 }) {
 function TrophyCabinet({ teamName, manual, editing, onRemove }) {
   const data = useRecordedData();
   const earned = data ? earnedHonours(data.tournaments, teamName)
-                      : { tournamentPlaces: [], timeline: [], seasonPlaces: [], power: { reached: false, count: 0 } };
+                      : { tournamentPlaces: [], timeline: [], leagues: [], seasonPlaces: [], power: { reached: false, count: 0 } };
   const golds = earned.tournamentPlaces.filter((p) => p.place === 1).length;
   const silvers = earned.tournamentPlaces.filter((p) => p.place === 2).length;
   const bronzes = earned.tournamentPlaces.filter((p) => p.place === 3).length;
-  const nothing = data && earned.timeline.length === 0 && earned.seasonPlaces.length === 0
+  const groupsWon = earned.timeline.filter((t) => t.groupWon).length;
+  const nothing = data && earned.timeline.length === 0 && earned.leagues.length === 0 && earned.seasonPlaces.length === 0
                   && !earned.power.reached && (manual || []).length === 0;
 
   return (
@@ -11850,12 +11861,12 @@ function TrophyCabinet({ teamName, manual, editing, onRemove }) {
         </div>
       )}
 
-      {earned.timeline.length > 0 && (
+      {(earned.timeline.length > 0 || earned.leagues.length > 0) && (
         <div className="mb-3">
           {/* Un contador grande por metal, y debajo los podios como fichas del color de su
               medalla: se ve el palmarés de un vistazo, sin leer una lista. */}
           <div style={{ ...headingStyle, fontSize: "0.55rem", color: TOKENS.muted }} className="mb-1.5 flex items-center gap-2 flex-wrap">
-            <span>Torneos · {earned.timeline.filter((t) => t.entered).length} jugados de {earned.timeline.length}</span>
+            <span>Copas · {earned.timeline.filter((t) => t.entered).length} de {earned.timeline.length} jugadas</span>
             {[[1, golds], [2, silvers], [3, bronzes]].map(([p, n]) => n > 0 && (
               <span key={p} style={{ background: `${MEDALS[p].color}22`, color: MEDALS[p].color }}
                     className="rounded-sm px-1.5 py-0.5 inline-flex items-center gap-1">
@@ -11863,32 +11874,57 @@ function TrophyCabinet({ teamName, manual, editing, onRemove }) {
                 {n}
               </span>
             ))}
+            {groupsWon > 0 && (
+              <span style={{ background: `${TOKENS.accent}22`, color: TOKENS.accent }} className="rounded-sm px-1.5 py-0.5">
+                {groupsWon} grupo{groupsWon === 1 ? "" : "s"} ganado{groupsWon === 1 ? "" : "s"}
+              </span>
+            )}
+            {earned.leagues.length > 0 && (
+              <span>Ligas · {earned.leagues.filter((t) => t.entered).length} de {earned.leagues.length} jugadas</span>
+            )}
+            {[1, 2, 3].map((p) => [p, earned.leagues.filter((t) => t.place === p).length]).map(([p, n]) => n > 0 && (
+              <span key={`l${p}`} style={{ background: `${MEDALS[p].color}22`, color: MEDALS[p].color }}
+                    className="rounded-sm px-1.5 py-0.5 inline-flex items-center gap-1">
+                <span style={{ background: MEDALS[p].color, width: 7, height: 7 }} className="rounded-full inline-block" />
+                {n}
+              </span>
+            ))}
           </div>
-          {/* Una fila por temporada y una columna por Kikudes (Primero … Cuarto), siempre 4 por
+          {/* Una fila por temporada (dos desde la Séptima: ligas y copas) y una columna por Kikudes (Primero … Cuarto), siempre 4 por
               fila, sea cual sea el ancho: así se lee como una tabla, en el móvil también. */}
           <div className="space-y-2">
-          {Array.from(new Set(earned.timeline.map((t) => (t.season || "").trim())))
+          {Array.from(new Set([...earned.leagues, ...earned.timeline].map((t) => (t.season || "").trim())))
             .sort((a, b) => seasonRank(a) - seasonRank(b) || a.localeCompare(b))
             .map((season) => {
-              const row = earned.timeline.filter((t) => (t.season || "").trim() === season);
-              const cells = [0, 1, 2, 3].map((ci) => row.find((t) => KIKUDES_PRESETS.indexOf((t.kikudes || "").trim()) === ci) || null);
-              // lo que no encaja en Primero…Cuarto (nombre raro, o repetido) va al primer hueco libre
-              row.filter((t) => !cells.includes(t)).forEach((t) => { const k = cells.indexOf(null); if (k !== -1) cells[k] = t; });
+              const lineUp = (list) => {
+                const row = list.filter((t) => (t.season || "").trim() === season);
+                if (row.length === 0) return null;
+                const cells = [0, 1, 2, 3].map((ci) => row.find((t) => KIKUDES_PRESETS.indexOf((t.kikudes || "").trim()) === ci) || null);
+                // lo que no encaja en Primero…Cuarto (nombre raro, o repetido) va al primer hueco libre
+                row.filter((t) => !cells.includes(t)).forEach((t) => { const k = cells.indexOf(null); if (k !== -1) cells[k] = t; });
+                return cells;
+              };
+              const leagueCells = lineUp(earned.leagues);
+              const lines = [leagueCells, lineUp(earned.timeline)].filter(Boolean);
               return (
                 <div key={season || "?"}>
                   <div style={{ ...headingStyle, fontSize: "0.52rem", color: TOKENS.muted }} className="mb-1">
                     Temporada {season || "?"}
                   </div>
-                  <div className="grid gap-1.5" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
+                  <div className="space-y-1.5">
+                  {lines.map((cells, li) => (
+                  <div key={li} className="grid gap-1.5" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
             {cells.map((t, i) => {
               if (!t) return <div key={i} style={{ border: `1px dashed ${TOKENS.line}`, opacity: 0.35 }} className="rounded-sm" />;
               const m = t.place && t.place <= 3 ? MEDALS[t.place] : null;
               const missed = !t.entered;
               const col = t.slam ? "#B8322F" : m ? m.color : TOKENS.muted;
               const bg = missed ? TOKENS.bg : t.slam ? "#F6E0DC" : m ? `${m.color}16` : TOKENS.surface;
+              const comp = `${t.league ? "Liga" : "Kikudes"} ${t.kikudes || "?"}, Temporada ${t.season || "?"}`;
+              const group = t.groupWon ? " · ganó su grupo" : t.groupPos ? ` · ${t.groupPos}º en su grupo` : "";
               const title = missed
-                ? `No jugó — Kikudes ${t.kikudes || "?"}, Temporada ${t.season || "?"}`
-                : `${m ? m.label : `${t.place}º de ${t.of}`}${t.slam ? " · Grand Slam" : ""} — Kikudes ${t.kikudes || "?"}, Temporada ${t.season || "?"}`;
+                ? `No jugó — ${comp}`
+                : `${m ? m.label : `${t.place}º de ${t.of}`}${t.slam ? " · Grand Slam" : ""}${group} — ${comp}`;
               return (
                 <div key={i} title={title}
                      style={{ background: bg, borderColor: missed ? TOKENS.line : col,
@@ -11906,15 +11942,27 @@ function TrophyCabinet({ teamName, manual, editing, onRemove }) {
                   </div>
                   <div className="min-w-0 w-full sm:w-auto sm:flex-1 leading-tight">
                     <div style={{ ...headingStyle, fontSize: "0.58rem", color: missed ? TOKENS.muted : t.slam ? "#8C2F22" : TOKENS.ink }} className="truncate">
-                      {t.kikudes || t.label}
+                      {/* la palabra delante sólo donde conviven ligas y copas */}
+                      {leagueCells ? `${t.league ? "Liga" : "Copa"} ` : ""}{t.kikudes || t.label}
                     </div>
                     <div style={{ color: t.slam ? "#8C2F22" : TOKENS.muted, fontSize: "0.5rem" }} className="truncate">
                       {missed ? "no jugó" : t.slam ? "Grand Slam" : t.place === 1 ? "Campeón" : t.place ? `${t.place}º de ${t.of}` : ""}
                     </div>
                   </div>
+                  {!missed && (t.groupWon || t.groupPos) && (
+                    <span style={{ ...headingStyle, fontSize: "0.45rem", whiteSpace: "nowrap",
+                                   background: t.groupWon ? TOKENS.accent : "transparent",
+                                   color: t.groupWon ? "#fff" : t.slam ? "#8C2F22" : TOKENS.muted,
+                                   border: `1px solid ${t.groupWon ? TOKENS.accent : TOKENS.line}` }}
+                          className="rounded-sm px-1 py-0.5 shrink-0">
+                      {t.groupWon ? "1º grupo" : `${t.groupPos}º grupo`}
+                    </span>
+                  )}
                 </div>
               );
             })}
+                  </div>
+                  ))}
                   </div>
                 </div>
               );
@@ -12102,8 +12150,7 @@ function GoldenRoadMark({ size = "md" }) {
 }
 
 // ---- Grand Slam ----
-// Un torneo perfecto: ser el mejor de toda la fase de grupos (con dos grupos no basta con
-// ganar el propio), ganar el cuadro de ganadores (es decir, llegar a la
+// Un torneo perfecto: ganar el grupo, ganar el cuadro de ganadores (es decir, llegar a la
 // final sin una sola derrota) y ganar la final. Es lo más difícil que se puede hacer en un
 // torneo, así que merece marcarse aparte de un título normal.
 function isGrandSlam(t, teamName) {
@@ -12114,13 +12161,21 @@ function isGrandSlam(t, teamName) {
   const champ = tournamentChampion(t);
   if (!champ || champ.trim().toLowerCase() !== key) return false;
 
-  // 2. número 1 de la siembra con la que se jugó esa copa. Se lee la guardada, no se
-  // recalcula: las reglas de siembra cambian y un título no puede cambiar con ellas.
-  const top = t.seeds.find((x) => x.seed === 1);
-  if (!top || (top.name || "").trim().toLowerCase() !== key) return false;
+  // 2. primero de su grupo. Se compara por id, no por nombre: computeGroupTable resuelve
+  // los nombres con la lista de clubes, que aquí no tenemos, pero seeds sí trae el id.
+  const seed = (t.seeds || []).find((s) => (s.name || "").trim().toLowerCase() === key);
+  if (!seed) return false;
+  const cross = t.groupMode === "cross" ? allGroupFixtures(t) : null;
+  const won = (t.groups || []).some((g) => {
+    if (!g.teamIds.includes(seed.teamId)) return false;
+    const table = computeGroupTable(g, [], cross);
+    const top = table[0];
+    return top && top.id === seed.teamId && top.pj > 0;
+  });
+  if (!won) return false;
 
   // 3. campeón del cuadro de ganadores. La escalera no tiene cuadro: ahí el equivalente es
-  // haber sido primero de la siembra y ganar la final desde arriba, que ya está comprobado.
+  // haber sido primero de grupos y ganar la final desde arriba, que ya está comprobado.
   if (t.bracketFormat === "ladder") return true;
   if (!t.bracketSlots) return false;
   try {
@@ -12138,7 +12193,7 @@ function grandSlamsFor(tournaments, teamName) {
 function GrandSlamMark({ size = "md", count }) {
   const big = size === "md";
   return (
-    <span title="Grand Slam — primero de la fase de grupos, del cuadro de ganadores y de la final"
+    <span title="Grand Slam — ganó el grupo, el cuadro de ganadores y la final"
           style={{ background: "linear-gradient(135deg, #7A1F1B 0%, #C0392B 45%, #D4A017 100%)",
                    color: "#FFF6DA", borderColor: "#D4A017" }}
           className={`border rounded-sm inline-flex items-center gap-1 ${big ? "px-2 py-1" : "px-1.5 py-0.5"}`}>
@@ -12423,7 +12478,7 @@ function computeBadges(teamName, team, tournaments, matches, supers) {
   if (slams.length > 0) {
     push({ id: "grandslam", label: slams.length === 1 ? "Grand Slam" : `Grand Slam ×${slams.length}`,
            icon: "crown", tier: tierByThresholds(slams.length, [1, 2, 3, 4, 6, 8]),
-           desc: `Torneo perfecto: primero de la siembra, cuadro de ganadores y final — ${slams.map((s) => s.kikudes || "?").join(", ")}` });
+           desc: `Torneo perfecto: grupo, cuadro de ganadores y final — ${slams.map((s) => s.kikudes || "?").join(", ")}` });
   }
 
   if (titles >= 1) {

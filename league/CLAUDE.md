@@ -59,8 +59,8 @@ El botón sólo navega allí: no hay datos compartidos entre las dos apps.
 - `OG_CLUBS` — Torre del Grecco, Nelapoltsk, DVP. Sello negro y oro, no se gana jugando.
 - `FOUNDING_MEMBERS` — los cinco fundadores. **No uses el flag `founding` de los datos.**
 - `CURRENT_PRESIDENT` — DVP. Nelapoltsk es ex presidente.
-- **Grand Slam**: número 1 de la siembra con la que se jugó la copa (la guardada, sin
-  recalcular; no basta con ganar el propio grupo) + cuadro de ganadores + final.
+- **Grand Slam**: grupo + cuadro de ganadores + final, en el mismo torneo. Basta con ganar
+  el propio grupo; no hace falta ser el número 1 de la siembra (decisión del usuario).
 - **Golden Road**: los cuatro Kikudes de una temporada.
 
 ## Varias ligas
